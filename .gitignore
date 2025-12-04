@@ -1,0 +1,57 @@
+#-*- mode: git-ignore -*-
+
+# General
+.DS_Store
+.atom/
+.buildlog/
+.history
+.svn/
+
+# IDE files
+.idea/
+.idea_modules/
+.vscode/
+.c9/
+*.iml
+*.ipr
+*.iws
+
+# Misc
+app.dSYM/
+npm-debug.log
+
+# Other
+/build/
+/ios/Flutter/App.framework
+/ios/Flutter/Flutter.framework
+/ios/Flutter/Generated.xcconfig
+/ios/Flutter/app.flx
+/ios/Flutter/flutter_assets/
+/ios/Flutter/.last_build_id
+/ios/.bundle
+/ios/Runner/GeneratedPluginRegistrant.*
+/ios/Runner.xcworkspace
+/ios/Pods/
+/ios/ServiceDefinitions.json
+/ios/Flutter/flutter_export_environment.sh
+/ios/Flutter/Generated.xcconfig
+/ios/Flutter/Debug.xcconfig
+/ios/Flutter/Release.xcconfig
+/android/key.properties
+/android/local.properties
+/android/.gradle/
+/android/gradle-wrapper.jar
+/android/app/src/main/assets/flutter_assets/
+/android/gradlew
+/android/gradlew.bat
+
+# Flutter build files
+build/
+web/
+linux/
+macos/
+test/
+windows/
+.dart_tool/
+.packages
+pubspec.lock
