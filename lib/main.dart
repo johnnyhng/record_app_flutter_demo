@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:record_app/widgets/waveform_display.dart';
+import 'package:wav/wav.dart';
 
 void main() {
   runApp(const MyApp());
@@ -38,27 +41,23 @@ class _MyHomePageState extends State<MyHomePage> {
   final AudioPlayer _audioPlayer = AudioPlayer();
   StreamSubscription<RecordState>? _recordSub;
   RecordState _recordState = RecordState.stop;
-  StreamSubscription<Amplitude>? _amplitudeSub;
-  Amplitude? _amplitude;
+  StreamSubscription<List<int>>? _audioStreamSubscription;
   String? _filePath;
-  List<double> _waveform = [];
+  List<double> _waveformSamples = [];
+  List<int> _audioBuffer = [];
 
   @override
   void initState() {
     _recordSub = _audioRecorder.onStateChanged().listen((recordState) {
       setState(() => _recordState = recordState);
     });
-
-    _amplitudeSub = _audioRecorder
-        .onAmplitudeChanged(const Duration(milliseconds: 100))
-        .listen((amp) => setState(() => _amplitude = amp));
     super.initState();
   }
 
   @override
   void dispose() {
     _recordSub?.cancel();
-    _amplitudeSub?.cancel();
+    _audioStreamSubscription?.cancel();
     _audioRecorder.dispose();
     _audioPlayer.dispose();
     super.dispose();
@@ -69,9 +68,26 @@ class _MyHomePageState extends State<MyHomePage> {
       if (await _audioRecorder.hasPermission()) {
         final dir = await getApplicationDocumentsDirectory();
         _filePath = '${dir.path}/recording.wav';
-        await _audioRecorder.start(const RecordConfig(encoder: AudioEncoder.wav), path: _filePath!);
-        setState(() {
-          _waveform.clear();
+        _audioBuffer = [];
+
+        final stream = await _audioRecorder.startStream(const RecordConfig(
+          encoder: AudioEncoder.pcm16bits,
+          sampleRate: 16000,
+          numChannels: 1,
+        ));
+
+        _audioStreamSubscription = stream.listen((data) {
+          _audioBuffer.addAll(data);
+          
+          final samples = <double>[];
+          for (var i = 0; i < data.length; i += 2) {
+            var sample = (data[i + 1] << 8) | data[i];
+            if (sample > 32767) sample -= 65536;
+            samples.add(sample / 32768.0);
+          }
+          setState(() {
+            _waveformSamples = samples;
+          });
         });
       }
     } catch (e) {
@@ -82,6 +98,24 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _stopRecording() async {
     try {
       await _audioRecorder.stop();
+      await _audioStreamSubscription?.cancel();
+
+      if (_filePath != null && _audioBuffer.isNotEmpty) {
+        final samples = <double>[];
+        for (var i = 0; i < _audioBuffer.length; i += 2) {
+          var sample = (_audioBuffer[i + 1] << 8) | _audioBuffer[i];
+          if (sample > 32767) sample -= 65536;
+          samples.add(sample / 32768.0);
+        }
+        
+        final wavData = [Float64List.fromList(samples)];
+        final wav = Wav(wavData, 16000, WavFormat.pcm16bit);
+        await wav.writeFile(_filePath!);
+      }
+
+      setState(() {
+        _waveformSamples = [];
+      });
     } catch (e) {
       print(e);
     }
@@ -99,9 +133,6 @@ class _MyHomePageState extends State<MyHomePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_amplitude != null && _recordState == RecordState.record) {
-      _waveform.add(_amplitude!.current);
-    }
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
@@ -110,11 +141,11 @@ class _MyHomePageState extends State<MyHomePage> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
-            if (_recordState == RecordState.record)
-              CustomPaint(
-                size: Size(MediaQuery.of(context).size.width, 200.0),
-                painter: WaveformPainter(_waveform),
-              ),
+            SizedBox(
+              height: 200.0,
+              width: double.infinity,
+              child: WaveformDisplay(samples: _waveformSamples),
+            ),
             const SizedBox(height: 20),
             Text(
               _recordState == RecordState.record ? 'Recording in progress...' : 'Press the button to start recording',
@@ -137,37 +168,5 @@ class _MyHomePageState extends State<MyHomePage> {
         ),
       ),
     );
-  }
-}
-
-class WaveformPainter extends CustomPainter {
-  final List<double> waveform;
-
-  WaveformPainter(this.waveform);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (waveform.isEmpty) return;
-
-    final paint = Paint()
-      ..color = Colors.blue
-      ..strokeWidth = 2.0
-      ..style = PaintingStyle.stroke;
-
-    final path = Path();
-    path.moveTo(0, size.height / 2);
-
-    for (int i = 0; i < waveform.length; i++) {
-      final x = (i / (waveform.length - 1)) * size.width;
-      final y = size.height / 2 - (waveform[i] / 30) * size.height / 2; // Normalize and scale
-      path.lineTo(x, y);
-    }
-
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return true;
   }
 }

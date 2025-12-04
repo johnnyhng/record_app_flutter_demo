@@ -37,6 +37,7 @@ dependencies:
   record: ^6.1.2
   path_provider: ^2.0.11
   audioplayers: ^6.0.0
+  wav: ^1.2.0
 
 dev_dependencies:
   flutter_test:
