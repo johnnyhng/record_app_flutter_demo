@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
@@ -34,11 +36,29 @@ class MyHomePage extends StatefulWidget {
 class _MyHomePageState extends State<MyHomePage> {
   final AudioRecorder _audioRecorder = AudioRecorder();
   final AudioPlayer _audioPlayer = AudioPlayer();
-  bool _isRecording = false;
+  StreamSubscription<RecordState>? _recordSub;
+  RecordState _recordState = RecordState.stop;
+  StreamSubscription<Amplitude>? _amplitudeSub;
+  Amplitude? _amplitude;
   String? _filePath;
+  List<double> _waveform = [];
+
+  @override
+  void initState() {
+    _recordSub = _audioRecorder.onStateChanged().listen((recordState) {
+      setState(() => _recordState = recordState);
+    });
+
+    _amplitudeSub = _audioRecorder
+        .onAmplitudeChanged(const Duration(milliseconds: 100))
+        .listen((amp) => setState(() => _amplitude = amp));
+    super.initState();
+  }
 
   @override
   void dispose() {
+    _recordSub?.cancel();
+    _amplitudeSub?.cancel();
     _audioRecorder.dispose();
     _audioPlayer.dispose();
     super.dispose();
@@ -49,9 +69,9 @@ class _MyHomePageState extends State<MyHomePage> {
       if (await _audioRecorder.hasPermission()) {
         final dir = await getApplicationDocumentsDirectory();
         _filePath = '${dir.path}/recording.wav';
-        await _audioRecorder.start(const RecordConfig(), path: _filePath!);
+        await _audioRecorder.start(const RecordConfig(encoder: AudioEncoder.wav), path: _filePath!);
         setState(() {
-          _isRecording = true;
+          _waveform.clear();
         });
       }
     } catch (e) {
@@ -62,9 +82,6 @@ class _MyHomePageState extends State<MyHomePage> {
   Future<void> _stopRecording() async {
     try {
       await _audioRecorder.stop();
-      setState(() {
-        _isRecording = false;
-      });
     } catch (e) {
       print(e);
     }
@@ -82,6 +99,9 @@ class _MyHomePageState extends State<MyHomePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_amplitude != null && _recordState == RecordState.record) {
+      _waveform.add(_amplitude!.current);
+    }
     return Scaffold(
       appBar: AppBar(
         title: Text(widget.title),
@@ -90,15 +110,21 @@ class _MyHomePageState extends State<MyHomePage> {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
+            if (_recordState == RecordState.record)
+              CustomPaint(
+                size: Size(MediaQuery.of(context).size.width, 200.0),
+                painter: WaveformPainter(_waveform),
+              ),
+            const SizedBox(height: 20),
             Text(
-              _isRecording ? 'Recording in progress...' : 'Press the button to start recording',
+              _recordState == RecordState.record ? 'Recording in progress...' : 'Press the button to start recording',
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 ElevatedButton(
-                  onPressed: _isRecording ? _stopRecording : _startRecording,
-                  child: Text(_isRecording ? 'Stop' : 'Record'),
+                  onPressed: _recordState == RecordState.record ? _stopRecording : _startRecording,
+                  child: Text(_recordState == RecordState.record ? 'Stop' : 'Record'),
                 ),
                 const SizedBox(width: 20),
                 ElevatedButton(
@@ -111,5 +137,37 @@ class _MyHomePageState extends State<MyHomePage> {
         ),
       ),
     );
+  }
+}
+
+class WaveformPainter extends CustomPainter {
+  final List<double> waveform;
+
+  WaveformPainter(this.waveform);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (waveform.isEmpty) return;
+
+    final paint = Paint()
+      ..color = Colors.blue
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke;
+
+    final path = Path();
+    path.moveTo(0, size.height / 2);
+
+    for (int i = 0; i < waveform.length; i++) {
+      final x = (i / (waveform.length - 1)) * size.width;
+      final y = size.height / 2 - (waveform[i] / 30) * size.height / 2; // Normalize and scale
+      path.lineTo(x, y);
+    }
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) {
+    return true;
   }
 }
